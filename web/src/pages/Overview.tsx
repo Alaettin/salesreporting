@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router';
 import { usePipelineView } from '../state.tsx';
-import { ChangeSummary, DataQuality, DataTable, EmptyState, FocusCard, KpiBar, OPP_COLUMNS } from '../components/ui.tsx';
+import { Alert, Caption, ChangeSummary, Col, Columns, DataQuality, DataTable, Divider, EmptyState, FocusCard, KpiBar, OPP_COLUMNS } from '../components/ui.tsx';
 import { ForecastScatter, MeddpiccHeatmap, PipelineRiskBars } from '../components/charts.tsx';
 
 export function Overview() {
@@ -13,51 +13,51 @@ export function Overview() {
   return (
     <>
       <h1>Management Dashboard</h1>
-      <p className="caption">Überblick über die gesamte Sales-Pipeline und ihre MEDDPICC-Qualifizierung.</p>
+      <Caption>Überblick über die gesamte Sales-Pipeline und ihre MEDDPICC-Qualifizierung.</Caption>
 
       <h4>KPI Summary</h4>
       <KpiBar opps={matched} />
-      <hr />
+      <Divider />
 
-      <div className="cols cols-main">
-        <div>
+      <Columns spec={[2.4, 1]}>
+        <Col>
           <h4>⭐ Focus Opportunities ({focus.length})</h4>
-          <p className="caption">Close Date im laufenden Quartal oder manuell als strategisch wichtig markiert.</p>
-          {focus.length === 0 && <div className="alert alert-info">Keine Fokus-Opportunities für die aktuelle Filterauswahl.</div>}
+          <Caption>Close Date im laufenden Quartal ODER manuell als strategisch wichtig markiert.</Caption>
+          {focus.length === 0 && <Alert>Keine Fokus-Opportunities für die aktuelle Filterauswahl.</Alert>}
           {focus.map((o) => (
             <FocusCard key={o.key} o={o} />
           ))}
 
-          <h4 style={{ marginTop: 20 }}>Übrige Opportunities ({rest.length})</h4>
-          <p className="caption">Zeile anklicken öffnet die Detailansicht, Spaltenkopf sortiert.</p>
+          <h4>Übrige Opportunities ({rest.length})</h4>
           <DataTable rows={rest} columns={OPP_COLUMNS} />
-        </div>
-        <div>
+          <Caption>Zeile anklicken öffnet die Detailansicht.</Caption>
+        </Col>
+        <Col>
           <h4>Management Attention</h4>
-          <p className="caption">Was hat sich seit dem letzten Stand verändert?</p>
+          <Caption>Was hat sich seit dem letzten Stand verändert?</Caption>
           <ChangeSummary opps={matched} />
-          <hr />
+          <Divider />
           <h4>Datenqualität</h4>
           <DataQuality all={all} />
-        </div>
-      </div>
+        </Col>
+      </Columns>
 
-      <hr />
-      <div className="cols cols-charts">
-        <div>
+      <Divider />
+      <Columns spec={[1.3, 1]}>
+        <Col>
           <h4>MEDDPICC Heatmap</h4>
-          <p className="caption">Score-Anteil je Komponente: wo liegen die pipeline-weiten Schwächen?</p>
+          <Caption>Normalisierte Scores je Komponente – wo liegen die Pipeline-weiten Schwächen?</Caption>
           <MeddpiccHeatmap opps={matched} />
-        </div>
-        <div>
+        </Col>
+        <Col>
           <h4>Forecast Risk</h4>
-          <p className="caption">CRM Probability gegen MEDDPICC-Qualität, Größe = Revenue. Punkt anklicken öffnet die Opportunity.</p>
+          <Caption>CRM Probability vs. MEDDPICC-Qualität</Caption>
           <ForecastScatter opps={matched} onSelect={(id) => navigate(`/opportunity/${encodeURIComponent(id)}`)} />
-        </div>
-      </div>
+        </Col>
+      </Columns>
 
-      <h4 style={{ marginTop: 20 }}>Pipeline Risk</h4>
-      <p className="caption">Revenue je MEDDPICC-Status, Opportunities ohne Scorecard separat ausgewiesen.</p>
+      <h4>Pipeline Risk</h4>
+      <Caption>Revenue je MEDDPICC-Status – Opportunities ohne Scorecard separat ausgewiesen.</Caption>
       <PipelineRiskBars opps={matched} />
     </>
   );

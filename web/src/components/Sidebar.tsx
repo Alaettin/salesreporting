@@ -1,32 +1,44 @@
 import { useState } from 'react';
-import { NavLink } from 'react-router';
-import { DIRECTIONS, UNITS, type Direction, type Unit } from '@domain/dates.ts';
+import { useLocation, useNavigate } from 'react-router';
+import { useQuery } from '@tanstack/react-query';
+import { DIRECTIONS, UNITS } from '@domain/dates.ts';
 import { STATUSES } from '@domain/meddpicc.ts';
 import { api, queryClient, usePipeline } from '../api.ts';
 import { date } from '../format.ts';
 import { useFilters, usePipelineView } from '../state.tsx';
+import { Alert, Button, Caption, Checkbox, Columns, Divider, MultiSelect, NumberInput, Radio, Select, Slider } from './ui.tsx';
 
-const NAV = [
-  ['/', 'Überblick'],
-  ['/management', 'Management-Überblick'],
-  ['/opportunity', 'Opportunity-Detail'],
-  ['/scorecards', 'Scorecards & Matching'],
-  ['/import', 'Import'],
-] as const;
+const NAV = {
+  Überblick: '/',
+  'Management-Überblick': '/management',
+  'Opportunity-Detail': '/opportunity',
+  'Scorecards & Matching': '/scorecards',
+  Import: '/import',
+} as const;
+type NavLabel = keyof typeof NAV;
+const NAV_LABELS = Object.keys(NAV) as NavLabel[];
+
+function current(path: string): NavLabel | null {
+  const hit = NAV_LABELS.filter((l) => (NAV[l] === '/' ? path === '/' : path.startsWith(NAV[l])));
+  return hit[0] ?? null;
+}
 
 export function Sidebar() {
   const f = useFilters();
   const { data } = usePipelineView();
   const pipeline = usePipeline();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const imports = useQuery({ queryKey: ['imports'], queryFn: () => api<{ importedAt: string }[]>('/api/imports') });
   const [saved, setSaved] = useState<'time' | 'threshold' | null>(null);
   const responsibles = [...new Set((pipeline.data?.opportunities ?? []).filter((o) => o.optyId && o.responsible).map((o) => o.responsible!))].sort();
+  const lastImport = imports.data?.map((i) => i.importedAt).sort().at(-1);
 
   async function save(kind: 'time' | 'threshold') {
     const body = kind === 'time' ? { direction: f.direction, unit: f.unit, count: f.count } : { threshold: f.threshold };
     const next = await api('/api/settings/filters', { method: 'PUT', json: body });
     queryClient.setQueryData(['filters'], next);
     setSaved(kind);
-    setTimeout(() => setSaved(null), 2500);
   }
 
   async function logout() {
@@ -38,116 +50,60 @@ export function Sidebar() {
 
   return (
     <aside className="sidebar">
-      <h3>📊 AXON Sales Pipeline</h3>
-      <nav className="nav">
-        {NAV.map(([to, label]) => (
-          <NavLink key={to} to={to} end={to === '/'}>
-            {label}
-          </NavLink>
-        ))}
-      </nav>
-      {data && (
-        <p className="caption">
-          Laufendes Quartal: {date(data.quarter[0]).slice(0, 6)} – {date(data.quarter[1])}
-        </p>
-      )}
-      <hr />
+      <div className="st-block">
+        <h3>📊 AXON Sales Pipeline</h3>
+        <Caption>{lastImport ? `Stand: letzter Import ${date(lastImport)}` : 'Stand: noch kein Import'}</Caption>
+        <Radio label="Navigation" hideLabel options={NAV_LABELS} value={current(location.pathname)} onChange={(l) => navigate(NAV[l])} />
+        <Divider />
+        {data && (
+          <Caption>
+            Laufendes Quartal: {date(data.quarter[0]).slice(0, 6)} – {date(data.quarter[1])}
+          </Caption>
+        )}
+        <Divider />
 
-      <div className="side-label">Globaler Zeitraum-Filter</div>
-      <p className="caption">Wirkt auf die Kritisch-Markierung im Management-Überblick.</p>
-      <div className="row" style={{ gap: 8 }}>
-        <div className="field" style={{ flex: 1 }}>
-          <label htmlFor="f-dir">Richtung</label>
-          <select id="f-dir" value={f.direction} onChange={(e) => f.set({ direction: e.target.value as Direction })}>
-            {DIRECTIONS.map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
+        <p className="st-strong">Globaler Zeitraum-Filter</p>
+        <Caption>Wirkt auf die Kritisch-Markierung im Management-Überblick.</Caption>
+        <Columns spec={[1, 1]}>
+          <Select label="Richtung" value={f.direction} options={DIRECTIONS} onChange={(direction) => (f.set({ direction }), setSaved(null))} />
+          <Select label="Einheit" value={f.unit} options={UNITS} onChange={(unit) => (f.set({ unit }), setSaved(null))} />
+        </Columns>
+        <NumberInput label="Anzahl Perioden" value={f.count} min={1} max={12} disabled={f.direction === 'diese'} onChange={(count) => (f.set({ count }), setSaved(null))} />
+        {data && (
+          <Caption>
+            → {date(data.range[0])} – {date(data.range[1])}
+          </Caption>
+        )}
+        <div>
+          <Button onClick={() => save('time')}>Als Default speichern</Button>
         </div>
-        <div className="field" style={{ flex: 1 }}>
-          <label htmlFor="f-unit">Einheit</label>
-          <select id="f-unit" value={f.unit} onChange={(e) => f.set({ unit: e.target.value as Unit })}>
-            {UNITS.map((u) => (
-              <option key={u}>{u}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="field">
-        <label htmlFor="f-count">Anzahl Perioden</label>
-        <input
-          id="f-count"
-          type="number"
-          min={1}
-          max={12}
-          value={f.count}
-          disabled={f.direction === 'diese'}
-          onChange={(e) => f.set({ count: Math.min(12, Math.max(1, Number(e.target.value) || 1)) })}
+        {saved === 'time' && <Alert kind="success">Als Default gespeichert.</Alert>}
+
+        <p className="st-strong">Globaler MEDDPICC-Schwellenwert</p>
+        <Slider
+          label="Ab wieviel % gilt eine Opportunity als ausreichend qualifiziert?"
+          value={f.threshold}
+          min={0}
+          max={100}
+          step={5}
+          onChange={(threshold) => (f.set({ threshold }), setSaved(null))}
         />
-      </div>
-      {data && (
-        <p className="caption">
-          → {date(data.range[0])} – {date(data.range[1])}
-        </p>
-      )}
-      <button className="btn btn-small" onClick={() => save('time')}>
-        Als Standard speichern
-      </button>
-      {saved === 'time' && <span className="caption"> ✓ gespeichert</span>}
+        <div>
+          <Button onClick={() => save('threshold')}>Als Default speichern</Button>
+        </div>
+        {saved === 'threshold' && <Alert kind="success">Als Default gespeichert.</Alert>}
+        <Divider />
 
-      <div className="side-label" style={{ marginTop: 18 }}>
-        Globaler MEDDPICC-Schwellenwert
-      </div>
-      <div className="field">
-        <label htmlFor="f-thr">Ab wie viel % gilt eine Opportunity als ausreichend qualifiziert? <b style={{ color: 'var(--text)' }}>{f.threshold} %</b></label>
-        <input id="f-thr" type="range" min={0} max={100} step={5} value={f.threshold} onChange={(e) => f.set({ threshold: Number(e.target.value) })} />
-      </div>
-      <button className="btn btn-small" onClick={() => save('threshold')}>
-        Als Standard speichern
-      </button>
-      {saved === 'threshold' && <span className="caption"> ✓ gespeichert</span>}
-      <hr />
-
-      <div className="side-label">Weitere Filter</div>
-      <p className="caption">Gelten für Überblick und Management-Überblick.</p>
-      <div className="field">
-        <span className="lbl">Responsible</span>
-        <div className="chips">
-          {responsibles.map((r) => {
-            const on = f.extra.responsible.includes(r);
-            return (
-              <button key={r} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => f.setExtra({ responsible: on ? f.extra.responsible.filter((x) => x !== r) : [...f.extra.responsible, r] })}>
-                {r}
-              </button>
-            );
-          })}
+        <p className="st-strong">Weitere Filter (nur Überblick/Tabelle)</p>
+        <MultiSelect label="Responsible" options={responsibles} value={f.extra.responsible} onChange={(responsible) => f.setExtra({ responsible })} />
+        <MultiSelect label="MEDDPICC Status" options={STATUSES} value={f.extra.status} onChange={(status) => f.setExtra({ status: status as typeof f.extra.status })} />
+        <Checkbox label="Nur strategisch wichtig" checked={f.extra.strategicOnly} onChange={(strategicOnly) => f.setExtra({ strategicOnly })} />
+        <Checkbox label="Nur mit Scorecard" checked={f.extra.scorecardOnly} onChange={(scorecardOnly) => f.setExtra({ scorecardOnly })} />
+        <Divider />
+        <div>
+          <Button onClick={logout}>Abmelden</Button>
         </div>
       </div>
-      <div className="field">
-        <span className="lbl">MEDDPICC Status</span>
-        <div className="chips">
-          {STATUSES.map((s) => {
-            const on = f.extra.status.includes(s);
-            return (
-              <button key={s} className={`chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => f.setExtra({ status: on ? f.extra.status.filter((x) => x !== s) : [...f.extra.status, s] })}>
-                {s}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      <label className="check">
-        <input type="checkbox" checked={f.extra.strategicOnly} onChange={(e) => f.setExtra({ strategicOnly: e.target.checked })} />
-        Nur strategisch wichtig
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={f.extra.scorecardOnly} onChange={(e) => f.setExtra({ scorecardOnly: e.target.checked })} />
-        Nur mit Scorecard
-      </label>
-      <hr />
-      <button className="btn btn-small" onClick={logout}>
-        Abmelden
-      </button>
     </aside>
   );
 }

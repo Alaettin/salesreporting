@@ -18,6 +18,13 @@ page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => m.type() === 'error' && !m.text().includes('401') && errors.push(m.text()));
 const shot = (name) => page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
 const step = (t) => console.log(`• ${t}`);
+// Navigation wechselt per Router-Transition; das Radio springt erst danach um, deshalb klicken und warten statt check().
+const nav = async (label) => {
+  const radio = page.getByRole('radiogroup', { name: 'Navigation' }).getByRole('radio', { name: label, exact: true });
+  await radio.click();
+  await page.waitForFunction((el) => el.checked, await radio.elementHandle());
+};
+const funnelSum = () => page.evaluate(() => { const el = [...document.querySelectorAll('.js-plotly-plot')].find((e) => e._fullData?.[0]?.type === 'funnel'); return el ? el._fullData[0].x.reduce((a, b) => a + b, 0) : null; });
 
 try {
   step('Login: falsches Passwort');
@@ -34,20 +41,29 @@ try {
   await page.getByText('Noch keine Daten').waitFor();
 
   step('Demo-Daten laden');
-  await page.getByRole('link', { name: 'Import', exact: true }).first().click();
+  await nav('Import');
   await page.getByRole('button', { name: 'Demo-Daten laden' }).click();
   await page.getByRole('button', { name: 'Demo-Daten laden' }).waitFor({ state: 'detached' });
   await page.getByRole('cell', { name: 'demo-scorecards.xlsx' }).waitFor();
 
   step('Überblick');
-  await page.getByRole('link', { name: 'Überblick', exact: true }).click();
+  await nav('Überblick');
   await page.getByRole('heading', { name: 'Management Dashboard' }).waitFor();
-  await page.locator('.metric-value').first().waitFor();
-  assert.equal(await page.locator('.metric-value').first().textContent(), '20');
+  await page.locator('.st-metric-value').first().waitFor();
+  assert.equal(await page.locator('.st-metric-value').first().textContent(), '20');
   const focusHeading = await page.getByRole('heading', { name: /Focus Opportunities/ }).textContent();
   assert.match(focusHeading, /\(\d+\)/);
-  await page.waitForTimeout(600); // Diagramm-Animation
+  await page.locator('.js-plotly-plot').nth(2).waitFor();
   await shot('02-ueberblick');
+
+  step('Multiselect filtert und lässt sich leeren');
+  await page.getByRole('combobox', { name: 'Responsible' }).click();
+  await page.getByRole('listbox').getByRole('option').first().click();
+  await page.keyboard.press('Escape');
+  const filtered = Number(await page.locator('.st-metric-value').first().textContent());
+  assert.ok(filtered < 20, `gefiltert ${filtered} < 20`);
+  await page.getByRole('button', { name: 'Alle entfernen' }).click();
+  await page.locator('.st-metric-value').first().filter({ hasText: /^20$/ }).waitFor();
 
   step('Tabellenzeile öffnet Detail');
   const row = page.locator('tr.clickable').first();
@@ -55,7 +71,7 @@ try {
   await row.click();
   await page.waitForURL(/\/opportunity\//);
   await page.getByRole('heading', { name: 'Opportunity Detail' }).waitFor();
-  assert.equal((await page.locator('.metric-value').first().textContent()).trim(), account);
+  assert.equal((await page.locator('.st-metric-value').first().textContent()).trim(), account);
 
   step('Stern setzen bleibt nach Neuladen');
   const star = page.getByRole('button', { name: /strategisch wichtig/ });
@@ -79,31 +95,36 @@ try {
   await shot('03-detail');
 
   step('Schwellenwert als Standard speichern');
-  await page.getByLabel(/Ab wie viel %/).fill('60');
-  await page.getByRole('button', { name: 'Als Standard speichern' }).nth(1).click();
-  await page.getByText('✓ gespeichert').waitFor();
+  await page.getByLabel(/Ab wieviel %/).fill('60');
+  await page.getByRole('button', { name: 'Als Default speichern' }).nth(1).click();
+  await page.getByText('Als Default gespeichert.').waitFor();
   await page.reload();
-  await page.getByText(/qualifiziert\? 60 %/).waitFor();
+  await page.locator('.st-slider-value').filter({ hasText: /^60$/ }).waitFor();
 
   step('Management-Überblick');
-  await page.getByRole('link', { name: 'Management-Überblick' }).click();
+  await nav('Management-Überblick');
   await page.getByRole('heading', { name: 'Pipeline nach Sales Stage' }).waitFor();
   const merged = await page.locator('h5').count();
   await page.getByText('Alle 6 Sales Stages einzeln').click();
   const full = await page.locator('h5').count();
   assert.ok(full > merged, `einzeln ${full} > zusammengefasst ${merged}`);
+  await page.locator('.js-plotly-plot').first().waitFor();
+  const crm = await funnelSum();
   await page.getByRole('radio', { name: /MEDDPICC-gefiltert/ }).click();
-  await page.getByText('mit vollem Revenue').waitFor();
-  await page.waitForTimeout(500);
+  await page.waitForFunction((c) => { const el = [...document.querySelectorAll('.js-plotly-plot')].find((e) => e._fullData?.[0]?.type === 'funnel'); return el && el._fullData[0].x.reduce((a, b) => a + b, 0) !== c; }, crm);
+  assert.notEqual(await funnelSum(), crm);
   await shot('04-management');
 
   step('Matching: Zuordnung bestätigen');
-  await page.getByRole('link', { name: 'Scorecards & Matching' }).click();
-  await page.getByRole('heading', { name: 'Matching-Probleme (2)' }).waitFor();
+  await nav('Scorecards & Matching');
+  await page.getByRole('heading', { name: 'Matching-Probleme' }).waitFor();
+  const cases = page.locator('[data-testid="match-case"]');
+  assert.equal(await cases.count(), 2);
+  const card = cases.filter({ hasText: 'Tellner Antrieb Retrofit 2026' });
+  await card.getByText('Manuell zuordnen').click();
   await shot('05-scorecards');
-  const card = page.locator('.axon-card', { hasText: 'Tellner Antrieb Retrofit 2026' });
   await card.getByRole('button', { name: 'Zuordnung bestätigen' }).click();
-  await page.getByRole('heading', { name: 'Matching-Probleme (1)' }).waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="match-case"]').length === 1);
 
   step('Import einer unbekannten Scorecard');
   const wb = new ExcelJS.Workbook();
@@ -112,7 +133,7 @@ try {
   ws.addRow(['Völlig neues Vorhaben', 'Unbekannt GmbH', '01.12.2026', 1, 1, 1, 1, 1, 1, 1, 1]);
   ws.addRow(['Kaputte Zeile', 'Unbekannt GmbH', 'gestern', 9, 1, 1, 1, 1, 1, 1, 1]);
   const buf = Buffer.from(await wb.xlsx.writeBuffer());
-  await page.getByRole('link', { name: 'Import', exact: true }).click();
+  await nav('Import');
   await page.locator('#file-scorecards').setInputFiles({ name: 'bewertungen.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf });
   await page.getByText('Spaltenzuordnung').waitFor();
   assert.equal(await page.getByLabel('Spalte für Opportunity').inputValue(), 'Name');
@@ -122,8 +143,8 @@ try {
   await page.getByText('1 Zeilen importiert, 1 mit Fehlern übersprungen').waitFor();
   await page.getByRole('cell', { name: /kein Datum/ }).waitFor();
   await shot('07-import-ergebnis');
-  await page.getByRole('link', { name: 'Scorecards & Matching' }).click();
-  await page.getByRole('heading', { name: 'Matching-Probleme (2)' }).waitFor();
+  await nav('Scorecards & Matching');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="match-case"]').length === 2);
   await page.getByText('Völlig neues Vorhaben').waitFor();
 
   step('Abmelden');

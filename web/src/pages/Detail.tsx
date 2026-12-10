@@ -1,7 +1,7 @@
 import { Navigate, useNavigate, useParams } from 'react-router';
 import { COMPONENTS, MAX_GRADE } from '@domain/meddpicc.ts';
 import { useOpportunity, usePipeline } from '../api.ts';
-import { EmptyState, Metric, OppBadges, StarButton, scoreColor } from '../components/ui.tsx';
+import { Alert, Caption, Col, Columns, Divider, EmptyState, Metric, PlainTable, Progress, Select, StarButton, StatusBadge } from '../components/ui.tsx';
 import { HistoryLine } from '../components/charts.tsx';
 import { date, money } from '../format.ts';
 
@@ -11,111 +11,102 @@ export function Detail() {
   const pipeline = usePipeline();
   const detail = useOpportunity(id);
 
-  const options = (pipeline.data?.opportunities ?? []).filter((o) => o.optyId).sort((a, b) => a.accountName.localeCompare(b.accountName));
+  const options = (pipeline.data?.opportunities ?? []).filter((o) => o.optyId);
   if (pipeline.isLoading) return null;
   if (!options.length) return <EmptyState />;
   if (!id) return <Navigate to={`/opportunity/${encodeURIComponent(options[0].optyId!)}`} replace />;
+  const labels = new Map(options.map((o) => [o.optyId!, `${o.accountName} — ${o.optyName}`]));
 
   const o = detail.data;
   return (
     <>
       <h1>Opportunity Detail</h1>
-      <div className="field" style={{ maxWidth: 640, marginTop: 12 }}>
-        <label htmlFor="opp-select">Opportunity auswählen</label>
-        <select id="opp-select" value={id} onChange={(e) => navigate(`/opportunity/${encodeURIComponent(e.target.value)}`)}>
-          {options.map((x) => (
-            <option key={x.optyId} value={x.optyId!}>
-              {x.accountName} — {x.optyName}
-            </option>
-          ))}
-        </select>
-      </div>
+      <Select
+        label="Opportunity auswählen"
+        value={id}
+        options={options.map((x) => x.optyId!)}
+        format={(v) => labels.get(v) ?? v}
+        onChange={(v) => navigate(`/opportunity/${encodeURIComponent(v)}`)}
+      />
 
-      {detail.error && <div className="alert alert-error">{detail.error.message}</div>}
+      {detail.error && <Alert kind="error">{detail.error.message}</Alert>}
       {o && (
         <>
-          <h4 style={{ marginTop: 16 }}>Opportunity Header</h4>
-          <div className="cols cols-4" style={{ gap: 18 }}>
-            <Metric label="Account" value={o.accountName} sub={`Opty ID: ${o.optyId}`} text />
-            <Metric label="Responsible" value={o.responsible ?? '–'} sub={`Close Date: ${date(o.closeDate)}`} text />
-            <Metric label="Revenue" value={money(o.revenue)} sub={`Expected: ${money(o.expectedRevenue)}`} />
-            <Metric label="CRM Probability" value={o.probability === null ? '–' : `${o.probability} %`} sub={o.salesStage ? `Sales Stage: ${o.salesStage}${o.closeSubtype ? ` (${o.closeSubtype})` : ''}` : undefined} />
+          <h4>Opportunity Header</h4>
+          <Columns spec={[1, 1, 1, 1]}>
+            <Col>
+              <Metric label="Account" value={o.accountName} />
+              <Caption>Opty ID: {o.optyId}</Caption>
+            </Col>
+            <Col>
+              <Metric label="Responsible" value={o.responsible ?? '–'} />
+              <Caption>Close Date: {date(o.closeDate)}</Caption>
+            </Col>
+            <Col>
+              <Metric label="Revenue" value={money(o.revenue)} />
+              <Caption>Expected: {money(o.expectedRevenue)}</Caption>
+            </Col>
+            <Col>
+              <Metric label="CRM Probability" value={o.probability === null ? '–' : `${o.probability}%`} />
+              <div>
+                <StatusBadge status={o.meddpiccStatus} />
+              </div>
+            </Col>
+          </Columns>
+          <div>
+            <StarButton opp={o} labels={['⭐ Als strategisch wichtig entfernen', '☆ Als strategisch wichtig markieren']} />
           </div>
-          <div className="row" style={{ marginTop: 12, alignItems: 'center', justifyContent: 'space-between' }}>
-            <StarButton opp={o} />
-            <OppBadges o={o} />
-          </div>
-          <hr />
+
+          <Divider />
 
           <h4>MEDDPICC Breakdown</h4>
           {!o.scores ? (
-            <div className="alert alert-info">Für diese Opportunity liegt noch keine Scorecard vor.</div>
+            <Alert>Für diese Opportunity liegt noch keine Scorecard vor.</Alert>
           ) : (
             <>
               <p>
-                <b>
+                <strong>
                   Gesamt-Grade: {o.grade} / {MAX_GRADE}
-                </b>{' '}
-                ({Math.round((o.grade! / MAX_GRADE) * 100)} %), Stand {date(o.lastScorecardDate)}
+                </strong>{' '}
+                ({Math.round((o.grade! / MAX_GRADE) * 100)}%) — <StatusBadge status={o.meddpiccStatus} />
               </p>
-              <div className="cols cols-4" style={{ gap: '14px 24px' }}>
-                {COMPONENTS.map(([name, max]) => {
-                  const v = o.scores![name];
-                  return (
-                    <div key={name}>
-                      <b style={{ fontSize: '0.88rem' }}>{name}</b>
-                      <div className="progress" role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={max} aria-label={name}>
-                        <div style={{ width: `${(v / max) * 100}%`, background: scoreColor(v / max) }} />
+              <Columns spec={[1, 1, 1, 1]}>
+                {[0, 1, 2, 3].map((c) => (
+                  <Col key={c}>
+                    {COMPONENTS.filter((_, i) => i % 4 === c).map(([name, max]) => (
+                      <div key={name} className="st-block">
+                        <p>
+                          <strong>{name}</strong>
+                        </p>
+                        <Progress label={name} value={o.scores![name] / max} text={`${o.scores![name]} / ${max}`} />
                       </div>
-                      <span className="caption">
-                        {v} / {max}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+                    ))}
+                  </Col>
+                ))}
+              </Columns>
 
               <h6>Kriterien</h6>
-              <p className="caption">
-                Größter Gap aktuell: <b>{o.biggestGap}</b>
-              </p>
+              <Caption>
+                Größter Gap aktuell: <strong>{o.biggestGap}</strong>
+              </Caption>
               {o.criteria.length ? (
-                <div className="table-wrap">
-                  <table className="data">
-                    <thead>
-                      <tr>
-                        <th>Komponente</th>
-                        <th>Kriterium</th>
-                        <th>Bewertung</th>
-                        <th>Kommentar</th>
-                        <th>Next Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {o.criteria.map((c, i) => (
-                        <tr key={i}>
-                          <td>{c.component ?? '–'}</td>
-                          <td>{c.criterion}</td>
-                          <td>{c.rating ?? '–'}</td>
-                          <td style={{ whiteSpace: 'normal' }}>{c.comment ?? '–'}</td>
-                          <td style={{ whiteSpace: 'normal' }}>{c.nextAction ?? '–'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <PlainTable
+                  head={['Komponente', 'Kriterium', 'Bewertung', 'Kommentar', 'Next Action']}
+                  rows={o.criteria.map((c) => [c.component ?? '', c.criterion, c.rating ?? '', c.comment ?? '', c.nextAction ?? ''])}
+                />
               ) : (
-                <p className="caption">Zu diesem Scorecard-Stand wurden keine Einzelkriterien importiert (Blatt „Kriterien“ der Vorlage).</p>
+                <Caption>Zu diesem Scorecard-Stand wurden keine Einzelkriterien importiert (Blatt „Kriterien“ der Vorlage).</Caption>
               )}
             </>
           )}
-          <hr />
+
+          <Divider />
 
           <h4>Scorecard History</h4>
           {o.history.length < 2 ? (
-            <p className="caption">
-              {o.history.length === 1 ? 'Für diese Opportunity liegt nur ein Scorecard-Stand vor, keine Zeitreihe darstellbar.' : 'Keine Scorecard vorhanden.'}
-            </p>
+            <Caption>
+              {o.history.length === 1 ? 'Für diese Opportunity liegt nur ein einziger Scorecard-Stand vor — keine Zeitreihe darstellbar.' : 'Keine Scorecard vorhanden.'}
+            </Caption>
           ) : (
             <>
               <HistoryLine history={o.history} />
@@ -129,22 +120,21 @@ export function Detail() {
   );
 }
 
-function ChangeList({ prev, curr }: { prev: { grade: number; date: string; scores: Record<string, number> }; curr: { grade: number; date: string; scores: Record<string, number> } }) {
+type Version = { grade: number; date: string; scores: Record<string, number> };
+
+function ChangeList({ prev, curr }: { prev: Version; curr: Version }) {
   const d = curr.grade - prev.grade;
   const changed = COMPONENTS.map(([n]) => [n, prev.scores[n], curr.scores[n]] as const).filter(([, a, b]) => a !== b);
   const sign = (x: number) => (x > 0 ? `+${x}` : String(x));
   return (
     <>
       <p>
-        <b>
+        <strong>
           MEDDPICC Grade: {prev.grade} → {curr.grade} ({sign(d)})
-        </b>{' '}
-        <span className="caption">
-          {date(prev.date)} → {date(curr.date)}
-        </span>
+        </strong>
       </p>
       {changed.length ? (
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: '0.88rem' }}>
+        <ul className="st-list">
           {changed.map(([n, a, b]) => (
             <li key={n}>
               {n}: {a} → {b} ({sign(b - a)})
@@ -152,7 +142,7 @@ function ChangeList({ prev, curr }: { prev: { grade: number; date: string; score
           ))}
         </ul>
       ) : (
-        <p className="caption">Keine Veränderung der Einzelkomponenten in der letzten Version.</p>
+        <Caption>Keine Veränderung der Einzelkomponenten in der letzten Version.</Caption>
       )}
     </>
   );

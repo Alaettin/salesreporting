@@ -2,7 +2,10 @@ import { StrictMode, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
-import '@fontsource/raleway/400.css';
+import '@fontsource/source-sans-3/400.css';
+import '@fontsource/source-sans-3/600.css';
+import '@fontsource/source-sans-3/700.css';
+import '@fontsource/source-sans-3/800.css';
 import '@fontsource/raleway/600.css';
 import '@fontsource/raleway/700.css';
 import '@fontsource/raleway/800.css';
@@ -10,6 +13,7 @@ import './theme.css';
 import { api, ApiError, queryClient, useFilterDefaults } from './api.ts';
 import { FilterProvider } from './state.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
+import { Alert, Button, Caption } from './components/ui.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { Management } from './pages/Management.tsx';
 import { Detail } from './pages/Detail.tsx';
@@ -38,27 +42,27 @@ function Login() {
 
   return (
     <div className="login-page">
-      <form className="login-card" onSubmit={submit}>
-        <h1>📊 AXON Sales Pipeline</h1>
-        <p className="caption" style={{ marginBottom: 20 }}>
-          Bitte anmelden.
-        </p>
-        <div className="field">
-          <label htmlFor="user">Benutzername</label>
-          <input id="user" type="text" autoComplete="username" autoFocus value={username} onChange={(e) => setUser(e.target.value)} required />
+      <h1>📊 AXON Sales Pipeline</h1>
+      <Caption>Bitte anmelden.</Caption>
+      <form className="st-form st-block" onSubmit={submit}>
+        <div className="st-widget">
+          <label className="st-label" htmlFor="user">
+            Benutzername
+          </label>
+          <input className="st-input" id="user" type="text" autoComplete="username" autoFocus value={username} onChange={(e) => setUser(e.target.value)} required />
         </div>
-        <div className="field">
-          <label htmlFor="pass">Passwort</label>
-          <input id="pass" type="password" autoComplete="current-password" value={password} onChange={(e) => setPass(e.target.value)} required />
+        <div className="st-widget">
+          <label className="st-label" htmlFor="pass">
+            Passwort
+          </label>
+          <input className="st-input" id="pass" type="password" autoComplete="current-password" value={password} onChange={(e) => setPass(e.target.value)} required />
         </div>
-        {error && (
-          <div className="alert alert-error" role="alert">
-            {error}
-          </div>
-        )}
-        <button className="btn btn-primary" disabled={busy}>
-          Anmelden
-        </button>
+        <div>
+          <Button type="submit" disabled={busy}>
+            Anmelden
+          </Button>
+        </div>
+        {error && <Alert kind="error">{error}</Alert>}
       </form>
     </div>
   );
@@ -79,7 +83,7 @@ function Shell() {
             <Route path="/opportunity/:id" element={<Detail />} />
             <Route path="/scorecards" element={<Scorecards />} />
             <Route path="/import" element={<ImportPage />} />
-            <Route path="*" element={<p>Seite nicht gefunden.</p>} />
+            <Route path="*" element={<h1>Seite nicht gefunden</h1>} />
           </Routes>
         </main>
       </div>

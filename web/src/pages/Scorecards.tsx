@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { MAX_GRADE } from '@domain/meddpicc.ts';
 import type { OpportunityView } from '@domain/types.ts';
 import { api, queryClient, usePipeline } from '../api.ts';
-import { DataQuality, DataTable, EmptyState, OPP_COLUMNS } from '../components/ui.tsx';
-import { date } from '../format.ts';
+import { Alert, Button, Caption, DataQuality, DataTable, Divider, EmptyState, Expander, OPP_COLUMNS, Select } from '../components/ui.tsx';
 
 export function Scorecards() {
   const { data, isLoading } = usePipeline();
@@ -12,24 +11,30 @@ export function Scorecards() {
   if (!all.length) return <EmptyState />;
   const noScorecard = all.filter((o) => o.optyId && !o.hasScorecard);
   const unmatched = all.filter((o) => !o.optyId);
-  const options = all.filter((o) => o.optyId).sort((a, b) => a.accountName.localeCompare(b.accountName));
+  const options = all.filter((o) => o.optyId);
 
   return (
     <>
       <h1>Scorecards &amp; Matching</h1>
-      <p className="caption">Abdeckung der Pipeline mit MEDDPICC-Scorecards und offene Matching-Probleme.</p>
+      <Caption>Coverage der Pipeline mit MEDDPICC-Scorecards und offene Matching-Probleme.</Caption>
+
       <DataQuality all={all} />
-      <hr />
+      <Divider />
 
-      <h4>Opportunities ohne Scorecard ({noScorecard.length})</h4>
-      {noScorecard.length ? <DataTable rows={noScorecard} columns={OPP_COLUMNS} /> : <p className="caption">Alle Opportunities besitzen eine Scorecard.</p>}
-      <hr />
+      <h4>Opportunities ohne Scorecard</h4>
+      {noScorecard.length ? (
+        <>
+          <DataTable rows={noScorecard} columns={OPP_COLUMNS} />
+          <Caption>Zeile anklicken öffnet die Detailansicht.</Caption>
+        </>
+      ) : (
+        <Caption>Alle Opportunities besitzen aktuell eine Scorecard.</Caption>
+      )}
 
-      <h4>Matching-Probleme ({unmatched.length})</h4>
-      <p className="caption">
-        Scorecards, die keiner Opportunity eindeutig zugeordnet werden konnten. Eine bestätigte Zuordnung gilt auch für künftige Importe derselben Scorecard.
-      </p>
-      {!unmatched.length && <p className="caption">Keine offenen Matching-Probleme.</p>}
+      <Divider />
+
+      <h4>Matching-Probleme</h4>
+      {!unmatched.length && <Caption>Keine offenen Matching-Probleme.</Caption>}
       {unmatched.map((o) => (
         <MatchCase key={o.key} o={o} options={options} />
       ))}
@@ -38,11 +43,14 @@ export function Scorecards() {
 }
 
 function MatchCase({ o, options }: { o: OpportunityView; options: OpportunityView[] }) {
-  const suggested = new Set(o.candidates.map((c) => c.optyId));
-  const [choice, setChoice] = useState(o.candidates[0]?.optyId ?? '');
+  // Vorschläge des Matchings zuerst, danach alle übrigen Opportunities.
+  const suggested = o.candidates.map((c) => c.optyId);
+  const ids = [...suggested, ...options.map((x) => x.optyId!).filter((id) => !suggested.includes(id))];
+  const labels = new Map(options.map((x) => [x.optyId!, `${x.accountName} — ${x.optyName}`]));
+  const [choice, setChoice] = useState(ids[0] ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const status = o.matchStatus === 'ambiguous' ? 'mehrdeutig: mehrere Kandidaten möglich' : 'kein eindeutiges Match gefunden';
+  const status = o.matchStatus === 'ambiguous' ? 'mehrdeutig – mehrere Kandidaten möglich' : 'kein eindeutiges Match gefunden';
 
   async function assign() {
     setBusy(true);
@@ -57,47 +65,20 @@ function MatchCase({ o, options }: { o: OpportunityView; options: OpportunityVie
   }
 
   return (
-    <div className="axon-card">
-      <div className="card-header">
+    <div className="st-block" data-testid="match-case">
+      <div className="axon-alert axon-alert-info">
+        <strong>{o.rawName}</strong> ({o.accountName}) — {status}. MEDDPICC Grade laut Scorecard: {o.grade}/{MAX_GRADE}.
+      </div>
+      <Expander label="Manuell zuordnen">
+        <Select label="Passende Opportunity wählen" value={choice} options={ids} format={(v) => `${suggested.includes(v) ? '★ ' : ''}${labels.get(v) ?? v}`} onChange={setChoice} />
         <div>
-          <div className="account">{o.rawName}</div>
-          <div className="oppname">
-            {o.accountName} · {status} · MEDDPICC Grade {o.grade}/{MAX_GRADE} · Stand {date(o.lastScorecardDate)}
-          </div>
+          <Button disabled={!choice || busy} onClick={assign}>
+            Zuordnung bestätigen
+          </Button>
         </div>
-      </div>
-      <div className="row" style={{ alignItems: 'flex-end', marginTop: 10 }}>
-        <div className="field" style={{ flex: 1, marginBottom: 0 }}>
-          <label htmlFor={`m-${o.key}`}>Passende Opportunity wählen</label>
-          <select id={`m-${o.key}`} value={choice} onChange={(e) => setChoice(e.target.value)}>
-            <option value="" disabled>
-              Bitte wählen …
-            </option>
-            {o.candidates.length > 0 && (
-              <optgroup label="Vorschläge">
-                {o.candidates.map((c) => (
-                  <option key={c.optyId} value={c.optyId}>
-                    {c.label}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            <optgroup label="Alle Opportunities">
-              {options
-                .filter((x) => !suggested.has(x.optyId!))
-                .map((x) => (
-                  <option key={x.optyId} value={x.optyId!}>
-                    {x.accountName} — {x.optyName}
-                  </option>
-                ))}
-            </optgroup>
-          </select>
-        </div>
-        <button className="btn btn-primary" disabled={!choice || busy} onClick={assign}>
-          Zuordnung bestätigen
-        </button>
-      </div>
-      {error && <div className="alert alert-error">{error}</div>}
+        <Caption>★ = Vorschlag aus dem Matching. Die Zuordnung gilt auch für künftige Importe derselben Scorecard.</Caption>
+        {error && <Alert kind="error">{error}</Alert>}
+      </Expander>
     </div>
   );
 }
