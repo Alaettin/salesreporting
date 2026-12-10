@@ -24,3 +24,9 @@ Entwicklung: `npm run dev -w server` und `npm run dev -w web` (Vite auf Port 521
 - `server/src/matching`: Scorecard zu Opportunity (Opty ID, manuelle Regel, Name, Ähnlichkeit im Account)
 - `web/src`: React-Oberfläche
 - Daten in `data/salesreporting.db` (SQLite), Ordner per `DATA_DIR` änderbar
+
+## Deployment
+
+`Dockerfile` baut Oberfläche und Server in ein Image (Node 24, Port 3210, Daten in `/data`).
+Nötig sind die Umgebungsvariablen `ADMIN_USER` und `ADMIN_PASSWORD` (nie das Standardpasswort)
+sowie ein Volume auf `/data`.
